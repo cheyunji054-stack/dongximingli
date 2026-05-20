@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>东西命理 - AI 东方玄学命理圣殿</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- React and Babel -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Google Fonts for Elegant Typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Noto+Serif+SC:wght@300;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Serif SC', serif;
+            background-color: #0d0b09;
+            color: #e5d5c5;
+        }
+        .cinzel {
+            font-family: 'Cinzel', serif;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #15110e;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4a3b2c;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #8c6d4f;
+        }
+        /* Glowing effects */
+        .gold-glow {
+            box-shadow: 0 0 15px rgba(212, 175, 55, 0.15);
+            border: 1px solid rgba(212, 175, 55, 0.3);
+        }
+        .gold-text-glow {
+            text-shadow: 0 0 8px rgba(212, 175, 55, 0.4);
+        }
+        /* Rotate animation for Bagua */
+        @keyframes rotateBagua {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .rotate-slow {
+            animation: rotateBagua 60s linear infinite;
+        }
+        /* Sparkle animation */
+        @keyframes floatParticles {
+            0%, 100% { transform: translateY(0px) opacity(0.2); }
+            50% { transform: translateY(-10px) opacity(0.8); }
+        }
+        .particle {
+            animation: floatParticles 4s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="overflow-x-hidden">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // 【核心修复】安全隔离 Lucide 图标的 React 包装器，防止 removeChild NotFoundError
+        const LucideIcon = ({ name, className }) => {
+            return (
+                <span 
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} 
+                    dangerouslySetInnerHTML={{ __html: `<i data-lucide="${name}" class="${className || ''}"></i>` }} 
+                />
+            );
+        };
+
+        // 引入错误边界，防止单一组件渲染错误导致整个应用白屏/黑屏
+        class ErrorBoundary extends React.Component {
+            constructor(props) {
+                super(props);
+                this.state = { hasError: false };
+            }
+            static getDerivedStateFromError(error) {
+                return { hasError: true };
+            }
+            componentDidCatch(error, errorInfo) {
+                console.error("排盘渲染遭遇时空乱流 (渲染错误):", error, errorInfo);
+            }
+            render() {
+                if (this.state.hasError) {
+                    return (
+                        <div class="bg-rose-900/10 border border-rose-500/30 p-6 rounded-lg text-center space-y-4 my-4 shadow-lg">
+                            <LucideIcon name="alert-octagon" className="w-10 h-10 text-rose-500 mx-auto" />
+                            <div>
+                                <p class="text-sm font-bold text-rose-400 mb-1">天机盘面渲染异常</p>
+                                <p class="text-xs text-rose-300/80 leading-relaxed">
+                                    大模型返回的数据存在结构缺失（如丢失了特定宫位或星曜），导致式盘崩溃。<br/>
+                                    请重新起卦，或在配置中更换更稳定的模型（如 DeepSeek-Chat）。
+                                </p>
+                            </div>
+                            <button 
+                                onClick={() => this.setState({hasError: false})} 
+                                class="px-5 py-2 bg-rose-800/80 hover:bg-rose-700 text-rose-100 rounded text-xs transition duration-300 font-bold"
+                            >
+                                拂去尘埃，尝试恢复
+                            </button>
+                        </div>
+                    );
+                }
+                return this.props.children;
+            }
+        }
+
+        const MOCK_BAZI = {
+            yearPillar: { stem: '丙', branch: '子', element: '火水' },
+            monthPillar: { stem: '庚', branch: '寅', element: '金木' },
+            dayPillar: { stem: '壬', branch: '戌', element: '水土' },
+            hourPillar: { stem: '乙', branch: '巳', element: '木火' },
+            fiveElements: { jin: 20, mu: 25, shui: 15, huo: 25, tu: 15 },
+            mainDeity: '食神生财格',
+            personality: '您天干壬水，生于寅月。水主智慧，为人深谋远虑，才华横溢，重情重义。木火双旺使您兼具感性与激情，外表温和内里刚毅，极具商业触觉与艺术天赋。',
+            career: '适合从事创意、文化、金融、或高新科技领域。八字食伤吐秀，能凭一技之长立足。中年运势走强，适合自主创业或担任企业核心军师。',
+            wealth: '命带偏财，财源丰沛，一生不缺大财机遇。但日支坐戌土，花销亦大。理财宜攻守兼备，切忌盲目投机赌博，中年后可积聚丰厚家业。',
+            love: '感情世界细腻浪漫，异性缘佳。男命易得贤内助，女命则需防感情多变。建议晚婚，或寻觅性格稳健、有包容力的伴侣，方得白头偕老。',
+            luckCurrentYear: '今年逢印绶生身，贵人运极佳。利于学业进修、执照考取或职位晋升。下半年财星显露，有意外之财，需注意脾胃与肾脏健康。',
+            summary: '命局水木相生，格局清纯。一生多得贵人提携，无大灾大难。宜多行善积德，修心养性，必能福泽延绵，晚景荣昌。'
+        };
+
+        const MOCK_ZIWEI = {
+            destinyLevel: '双禄朝垣格 (上吉)',
+            lifeAnalysis: '命宫坐紫微天府于寅地。为人气度宽宏，有领导才能，自尊心强，一生多能掌权或享有较高社会声誉。双禄朝垣，预示一生衣食无忧，多遇贵人。',
+            careerAnalysis: '命无空劫，适合在大型机构、国企或政府部门担任要职。财帛宫武曲化禄，一生财运亨通，多能依靠专业技能、经营管理获得巨额财富。',
+            wealthAnalysis: '禄存、化禄双照，财库丰盈。善于存钱与资产配置，中晚年田宅宫极旺，能购置大量不动产。',
+            loveAnalysis: '夫妻宫破军独坐，感情生活波折较多，易有闪婚或感情观念冲突之象。宜配长配少，或彼此在工作上各有空间，方可避免口舌，白首齐眉。',
+            advice: '虽命格尊贵，但需戒骄戒躁，切忌对他人要求过苛。多接触国学与宗教哲学，能极大提升心性修为与晚年福报。',
+            palaces: [
+                { index: 0, groundBranch: '子', name: '命宫', mainStars: ['紫微', '天府'], level: '庙', interpretation: '为人尊贵，有统御才能，志向高远，一生多得社会名流提携。' },
+                { index: 1, groundBranch: '丑', name: '兄弟宫', mainStars: ['天机', '太阴'], level: '旺', interpretation: '兄弟姐妹聪明多才，能互帮互助，感情笃深。' },
+                { index: 2, groundBranch: '寅', name: '夫妻宫', mainStars: ['破军'], level: '得地', interpretation: '配偶性格刚烈，感情易有波折，宜相互包容、晚婚大吉。' },
+                { index: 3, groundBranch: '卯', name: '子女宫', mainStars: ['太阳'], level: '庙', interpretation: '子女聪明活泼，事业有成，多能光耀门楣。' },
+                { index: 4, groundBranch: '辰', name: '财帛宫', mainStars: ['武曲', '天相'], level: '庙', interpretation: '正财运极其旺盛，善于理财经营，一生不缺钱财。' },
+                { index: 5, groundBranch: '巳', name: '疾厄宫', mainStars: ['天同'], level: '庙', interpretation: '一生身体安康，少生大病，需注意消化系统保养。' },
+                { index: 6, groundBranch: '午', name: '迁移宫', mainStars: ['贪狼'], level: '旺', interpretation: '在外人缘极佳，交游广阔，适合异地求财发展。' },
+                { index: 7, groundBranch: '未', name: '交友宫', mainStars: ['巨门'], level: '落陷', interpretation: '交友需防口舌是非，提防被小人嫉妒或出卖。' },
+                { index: 8, groundBranch: '申', name: '官禄宫', mainStars: ['廉贞', '七杀'], level: '平', interpretation: '事业心极强，适合在军警、政法、或竞争激烈的商业环境中开拓。' },
+                { index: 9, groundBranch: '酉', name: '田宅宫', mainStars: ['天梁'], level: '庙', interpretation: '能继承祖业，中晚年置办房产丰厚，家宅安宁。' },
+                { index: 10, groundBranch: '戌', name: '福德宫', mainStars: ['天同'], level: '庙', interpretation: '心态平和乐观，懂享受生活，晚年生活清闲幸福。' },
+                { index: 11, groundBranch: '亥', name: '父母宫', mainStars: ['七杀'], level: '旺', interpretation: '父母管教严厉，彼此沟通稍逊，但能得父母财富或庇佑。' }
+            ]
+        };
+
+        const MOCK_QIMEN = {
+            fortuneRating: '中吉 (生门生主)',
+            analysis: '您求测的问题目前正处于“生门”临坎一宫，水木相生，大势向上。虽然目前“天蓬”星当令带有一丝投机和风险，但值符临宫，代表有贵人明里暗里相助，此事在短期内会有实质性的突破和积极进展。',
+            strategy: '避开西方死门，向东方或东北方寻找突破口。寻找一位生肖属虎或属兔的年长男性求助，往往能获得意想不到的指点。行动宜快不宜迟，把握这三日内的良机。',
+            explanation: '天盘“戊”加地盘“丙”为“青龙返首”之吉格，代表谋事多成，旧案得以重见天日，阻碍将自动消散。唯防杜门暗昧之人从中阻扰，凡事保持信息透明即可破局。',
+            palaces: [
+                { palaceNum: 4, bagua: '巽', gate: '杜门', star: '天辅星', deity: '九天', stems: ['辛', '己'], status: '平' },
+                { palaceNum: 9, bagua: '离', gate: '景门', star: '天英星', deity: '九地', stems: ['丙', '癸'], status: '吉' },
+                { palaceNum: 2, bagua: '坤', gate: '死门', star: '天芮星', deity: '玄武', stems: ['庚', '乙'], status: '凶' },
+                { palaceNum: 3, bagua: '震', gate: '伤门', star: '天冲星', deity: '六合', stems: ['乙', '辛'], status: '凶' },
+                { palaceNum: 5, bagua: '中', gate: '寄坤', star: '天禽星', deity: '螣蛇', stems: ['己', '己'], status: '平' },
+                { palaceNum: 7, bagua: '兑', gate: '惊门', star: '天柱星', deity: '白虎', stems: ['壬', '庚'], status: '凶' },
+                { palaceNum: 8, bagua: '艮', gate: '生门', star: '天任星', deity: '太阴', stems: ['丁', '壬'], status: '吉' },
+                { palaceNum: 1, bagua: '坎', gate: '休门', star: '天蓬星', deity: '值符', stems: ['戊', '丙'], status: '吉' },
+                { palaceNum: 6, bagua: '乾', gate: '开门', star: '天心星', deity: '朱雀', stems: ['癸', '丁'], status: '吉' }
+            ]
+        };
+
+        function App() {
+            const [activeTab, setActiveTab] = useState('bazi');
+            const [apiProvider, setApiProvider] = useState('gemini');
+            const [apiKey, setApiKey] = useState('');
+            const [apiBaseUrl, setApiBaseUrl] = useState('');
+            const [apiModel, setApiModel] = useState('');
+            const [showApiModal, setShowApiModal] = useState(false);
+            
+            // Input States
+            const [userName, setUserName] = useState('');
+            const [birthDate, setBirthDate] = useState('1996-06-18');
+            const [birthTime, setBirthTime] = useState('12:00');
+            const [gender, setGender] = useState('男');
+            const [qimenQuestion, setQimenQuestion] = useState('');
+
+            // Output States
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+            const [baziResult, setBaziResult] = useState(MOCK_BAZI);
+            const [ziweiResult, setZiweiResult] = useState(MOCK_ZIWEI);
+            const [qimenResult, setQimenResult] = useState(MOCK_QIMEN);
+
+            // Chat Tab States
+            const [chatInput, setChatInput] = useState('');
+            const [chatHistory, setChatHistory] = useState([
+                { role: 'assistant', text: '您好，吾乃东西命理首席AI命理天师。已将八字、紫微、奇门融汇贯通。您可向我追问关于事业、婚姻、财富及避凶趋吉的任何玄学疑问。' }
+            ]);
+            const [chatLoading, setChatLoading] = useState(false);
+
+            // TTS States
+            const [ttsLoading, setTtsLoading] = useState(false);
+            const [audioUrl, setAudioUrl] = useState('');
+            const audioRef = useRef(null);
+
+            // 让每次组件重新渲染或者状态变化时，及时触发 lucide 初始化新出现的 DOM (包装在安全容器内)
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            });
+
+            async function fetchWithRetry(url, options, retries = 3, delay = 1000) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        if (response.status === 429 && retries > 0) {
+                            await new Promise(res => setTimeout(res, delay));
+                            return fetchWithRetry(url, options, retries - 1, delay * 2);
+                        }
+                        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+                    }
+                    return response;
+                } catch (err) {
+                    if (retries > 0) {
+                        await new Promise(res => setTimeout(res, delay));
+                        return fetchWithRetry(url, options, retries - 1, delay * 2);
+                    }
+                    throw err;
+                }
+            }
+
+            const callLLM = async (systemPrompt, messages, requireJson = false) => {
+                if (apiProvider === 'openai') {
+                    const baseUrl = apiBaseUrl || 'https://api.openai.com/v1';
+                    const url = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
+                    const oaiMessages = [];
+                    if (systemPrompt) {
+                        oaiMessages.push({ role: 'system', content: systemPrompt });
+                    }
+                    messages.forEach(m => {
+                        oaiMessages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.text });
+                    });
+
+                    const payload = {
+                        model: apiModel || 'deepseek-chat',
+                        messages: oaiMessages,
+                    };
+                    
+                    if (requireJson) {
+                        payload.response_format = { type: "json_object" };
+                    }
+
+                    const res = await fetchWithRetry(url, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${apiKey}`
+                        },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (data.error) throw new Error(data.error.message || "OpenAI API Error");
+                    return data.choices[0].message.content;
+                } else {
+                    const baseUrl = apiBaseUrl || 'https://generativelanguage.googleapis.com';
+                    const model = apiModel || 'gemini-3-flash-preview';
+                    let url = `${baseUrl.replace(/\/$/, '')}/v1beta/models/${model}:generateContent`;
+                    if (apiKey) {
+                        url += `?key=${apiKey}`;
+                    } else if (baseUrl === 'https://generativelanguage.googleapis.com') {
+                        // Let Canvas auto-inject the key by keeping the parameter blank
+                        url += `?key=`;
+                    }
+
+                    const geminiMessages = messages.map(m => ({
+                        role: m.role === 'assistant' ? 'model' : 'user',
+                        parts: [{ text: m.text }]
+                    }));
+
+                    const payload = {
+                        contents: geminiMessages,
+                    };
+                    if (systemPrompt) {
+                        payload.systemInstruction = { parts: [{ text: systemPrompt }] };
+                    }
+                    if (requireJson) {
+                        payload.generationConfig = { responseMimeType: "application/json" };
+                    }
+
+                    const res = await fetchWithRetry(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    if (data.error) throw new Error(data.error.message || "Gemini API Error");
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text;
+                }
+            };
+            
+            // 极度强健的 JSON 清洗提取器，杜绝 Markdown 代码块或附带文字导致的解析崩溃
+            const cleanJsonString = (str) => {
+                if (!str) return "{}";
+                let cleaned = str.trim();
+                const firstBrace = cleaned.indexOf('{');
+                const lastBrace = cleaned.lastIndexOf('}');
+                
+                if (firstBrace !== -1 && lastBrace !== -1) {
+                    // 直接截取 { 和 } 之间的内容，完全无视前后任何非 JSON 干扰字符
+                    return cleaned.substring(firstBrace, lastBrace + 1);
+                }
+                return cleaned;
+            };
+
+            const handleCalculateBazi = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError('');
+                
+                const systemPrompt = `你是一位精通传统子平八字命理的大师。请根据用户提供的性别、出生日期时间，计算其天干地支四柱八字。请注意：如果无法精确计算，请通过合理的星历推演估算一个符合该日期的真实干支排盘。
+                你必须输出符合以下JSON格式的响应，不要包含任何额外的Markdown格式（如 \`\`\`json）：
+                {
+                    "yearPillar": { "stem": "年干", "branch": "年支", "element": "五行" },
+                    "monthPillar": { "stem": "月干", "branch": "月支", "element": "五行" },
+                    "dayPillar": { "stem": "日干", "branch": "日支", "element": "五行" },
+                    "hourPillar": { "stem": "时干", "branch": "时支", "element": "五行" },
+                    "fiveElements": { "jin": 金百分比(数字), "mu": 木百分比(数字), "shui": 水百分比(数字), "huo": 火百分比(数字), "tu": 土百分比(数字) },
+                    "mainDeity": "格局名称如偏财格等",
+                    "personality": "性格深度剖析...",
+                    "career": "事业与行业建议...",
+                    "wealth": "财运及理财建议...",
+                    "love": "感情姻缘及相处之道...",
+                    "luckCurrentYear": "今年流年运势精析...",
+                    "summary": "一生运势总评与建议..."
+                }`;
+
+                const userQuery = `姓名: ${userName || '有缘人'}, 性别: ${gender}, 出生日期: ${birthDate}, 出生时间: ${birthTime}。请对我的八字进行深度排盘和分析。`;
+
+                try {
+                    const text = await callLLM(systemPrompt, [{ role: 'user', text: userQuery }], true);
+                    if (text) {
+                        const parsed = JSON.parse(cleanJsonString(text));
+                        if (!parsed || typeof parsed !== 'object') throw new Error("API 返回了非标准的 JSON 结构");
+                        setBaziResult(parsed);
+                    } else {
+                        throw new Error("未能生成有效数据，已启用古法占算备用数据。");
+                    }
+                } catch (err) {
+                    console.warn(err);
+                    setError("API返回数据残缺或网络波动，东西命理已为您启用“古法神数”离线推算服务。");
+                    // Introduce slight variety to mock data on retry to keep it interesting
+                    setBaziResult({
+                        ...MOCK_BAZI,
+                        luckCurrentYear: "离线推算：流年逢生扶，百事顺遂，多有贵人相助，宜广结善缘。"
+                    });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleCalculateZiwei = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError('');
+
+                const systemPrompt = `你是一位精通传统紫微斗数的天师。请根据用户提供的性别、出生日期时间，计算并排盘其紫微斗数命盘。
+                你需要构建12个地支宫位（子、丑、寅、卯、辰、巳、午、未、申、酉、戌、亥）的信息，并安排其命宫、夫妻宫等十二宫名称、主要星曜（如紫微、天府、贪狼、天同等）及其庙陷（庙、旺、得地、平、落陷）。
+                你必须输出符合以下JSON格式的响应，不含多余字符或\`\`\`标签：
+                {
+                    "destinyLevel": "格局名称(如紫府同宫格等)",
+                    "lifeAnalysis": "终身格局总体深度剖析...",
+                    "careerAnalysis": "官禄(事业)运势精解...",
+                    "wealthAnalysis": "财帛(财运)运势精解...",
+                    "loveAnalysis": "夫妻(姻缘)运势精解...",
+                    "advice": "修身养性及趋吉避凶之道...",
+                    "palaces": [
+                        { "index": 0, "groundBranch": "子", "name": "宫位名如命宫", "mainStars": ["主星1", "副星"], "level": "庙", "interpretation": "此宫位简短批示..." }
+                        ... (必须包含12个宫位，分别对应子至亥)
+                    ]
+                }`;
+
+                const userQuery = `姓名: ${userName || '有缘人'}, 性别: ${gender}, 出生日期: ${birthDate}, 出生时间: ${birthTime}。请对我的紫微斗数命盘进行排盘并精细解读。`;
+                
+                try {
+                    const text = await callLLM(systemPrompt, [{ role: 'user', text: userQuery }], true);
+                    if (text) {
+                        const parsed = JSON.parse(cleanJsonString(text));
+                        if (!parsed || typeof parsed !== 'object') throw new Error("API 返回了非标准的 JSON 结构");
+                        setZiweiResult(parsed);
+                    } else {
+                        throw new Error("未能生成有效数据。");
+                    }
+                } catch (err) {
+                    console.warn(err);
+                    setError("API返回数据残缺或连接失败，东西命理已为您启用“紫微斗数”离线推算服务。");
+                    setZiweiResult(MOCK_ZIWEI);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleCalculateQimen = async (e) => {
+                e.preventDefault();
+                if (!qimenQuestion.trim()) {
+                    setError('请先输入您求测的具体问题！');
+                    return;
+                }
+                setLoading(true);
+                setError('');
+
+                const systemPrompt = `你是一位精通诸葛神数与奇门遁甲的时空预测大师。用户会向你请教一个具体的问题（如“我今年能否换工作成功”）。
+                请结合当前的求测时间，模拟一个“奇门九宫局”（包括一至九宫、八门：开休生伤杜景死惊、九星：天蓬天芮天冲天辅天禽天心天柱天任天英、八神：值符螣蛇太阴六合白虎玄武九地九天、天盘及地盘奇仪）。
+                你必须输出符合以下JSON格式的响应，不含多余字符或\`\`\`标签：
+                {
+                    "fortuneRating": "吉凶评级(如: 大吉/中吉/平/小凶/大凶)",
+                    "analysis": "核心断语：正面回答用户求测的事物能否成功，吉凶关键...",
+                    "strategy": "兵法/行为策略指引，教用户如何具体行动以避凶趋吉...",
+                    "explanation": "深度玄学奇门格局解析(如青龙返首、飞鸟跌穴等经典格局说明)...",
+                    "palaces": [
+                        { "palaceNum": 1, "bagua": "卦象", "gate": "门", "star": "星", "deity": "神", "stems": ["天盘干", "地盘干"], "status": "吉/凶/平" }
+                        ... (共9个宫位，包含中五宫)
+                    ]
+                }`;
+
+                const userQuery = `求测人: ${userName || '有缘人'}, 性别: ${gender}, 出生日期: ${birthDate}, 求测问题: "${qimenQuestion}", 求测时间: ${new Date().toLocaleString()}。请起盘奇门遁甲，断其玄机。`;
+                
+                try {
+                    const text = await callLLM(systemPrompt, [{ role: 'user', text: userQuery }], true);
+                    if (text) {
+                        const parsed = JSON.parse(cleanJsonString(text));
+                        if (!parsed || typeof parsed !== 'object') throw new Error("API 返回了非标准的 JSON 结构");
+                        setQimenResult(parsed);
+                    } else {
+                        throw new Error("未能生成有效数据。");
+                    }
+                } catch (err) {
+                    console.warn(err);
+                    setError("API返回数据残缺或连线受阻，已通过“奇门遁甲”古法式盘进行备用推测。");
+                    setQimenResult(MOCK_QIMEN);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleSendMessage = async (e) => {
+                e.preventDefault();
+                if (!chatInput.trim()) return;
+
+                const userMsg = { role: 'user', text: chatInput };
+                const newHistory = [...chatHistory, userMsg];
+                setChatHistory(newHistory);
+                setChatInput('');
+                setChatLoading(true);
+
+                const systemPrompt = `你是一位融合了八字命理、紫微斗数与奇门遁甲学问的集大成玄学仙师。你自称“东西命理首席大天师”。
+                现在用户在查看其命盘/求测结果后，向你追问。请站在极其高深、温暖、慈悲且富有洞察力的角度，用带有中国传统古典韵味但不晦涩的现代语言为用户答疑解惑。
+                多用“缘主”、“善信”等称呼，给出的意见一定要积极、具备可操作性、避免过度迷信，多从心性修行、行为调整、时空选择上提供解决方案。`;
+
+                try {
+                    const text = await callLLM(systemPrompt, newHistory, false);
+                    if (text) {
+                        setChatHistory(prev => [...prev, { role: 'assistant', text }]);
+                    } else {
+                        throw new Error("无法连接天师神识。");
+                    }
+                } catch (err) {
+                    console.error(err);
+                    setChatHistory(prev => [...prev, { role: 'assistant', text: '阁下所问之事涉及天机过深，目前因缘不合，吾难以推演。请缘主多行善事，静待时机转机。' }]);
+                } finally {
+                    setChatLoading(false);
+                }
+            };
+
+            const handleTTS = async (textToRead) => {
+                if (!textToRead) return;
+                setTtsLoading(true);
+                
+                // Truncate text if too long to save bandwidth/API limits
+                const cleanedText = textToRead.slice(0, 300) + (textToRead.length > 300 ? '...' : '');
+                
+                const payload = {
+                    contents: [{
+                        parts: [{ text: `用深沉、缓慢、慈祥、高深莫测且充满智慧的老仙师口吻，将下面的话念给缘主听：\n${cleanedText}` }]
+                    }],
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: { voiceName: "Gacrux" } // Mature, calm voice appropriate for a sage
+                            }
+                        }
+                    },
+                    model: "gemini-2.5-flash-preview-tts"
+                };
+
+                const ttsKey = apiProvider === 'gemini' ? apiKey : '';
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${ttsKey}`;
+
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const result = await response.json();
+                    const part = result?.candidates?.[0]?.content?.parts?.[0];
+                    const audioData = part?.inlineData?.data;
+                    const mimeType = part?.inlineData?.mimeType;
+
+                    if (audioData && mimeType && mimeType.startsWith("audio/")) {
+                        // Extract sample rate (defaults to 24000 in Gemini)
+                        const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                        const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+                        
+                        // Convert signed PCM16 to WAV
+                        const pcmData = base64ToArrayBuffer(audioData);
+                        const pcm16 = new Int16Array(pcmData);
+                        const wavBlob = pcmToWav(pcm16, sampleRate);
+                        const audioUrl = URL.createObjectURL(wavBlob);
+                        
+                        setAudioUrl(audioUrl);
+                        setTimeout(() => {
+                            if (audioRef.current) {
+                                audioRef.current.play();
+                            }
+                        }, 150);
+                    } else {
+                        throw new Error("语音包未包含音频数据。");
+                    }
+                } catch (err) {
+                    console.error("TTS Error:", err);
+                    setError("仙师今日真元不济，暂无法开口。已为您提供书面批语，静心阅读亦能参透天机。");
+                } finally {
+                    setTtsLoading(false);
+                }
+            };
+
+            function pcmToWav(pcm16, sampleRate) {
+                const buffer = new ArrayBuffer(44 + pcm16.length * 2);
+                const view = new DataView(buffer);
+                
+                // RIFF identifier
+                writeString(view, 0, 'RIFF');
+                // file length
+                view.setUint32(4, 36 + pcm16.length * 2, true);
+                // RIFF type
+                writeString(view, 8, 'WAVE');
+                // format chunk identifier
+                writeString(view, 12, 'fmt ');
+                // format chunk length
+                view.setUint32(16, 16, true);
+                // sample format (raw)
+                view.setUint16(20, 1, true);
+                // channel count
+                view.setUint16(22, 1, true);
+                // sample rate
+                view.setUint32(24, sampleRate, true);
+                // byte rate (sample rate * block align)
+                view.setUint32(28, sampleRate * 2, true);
+                // block align (channel count * bytes per sample)
+                view.setUint16(32, 2, true);
+                // bits per sample
+                view.setUint16(34, 16, true);
+                // data chunk identifier
+                writeString(view, 36, 'data');
+                // data chunk length
+                view.setUint32(40, pcm16.length * 2, true);
+
+                // write PCM audio samples
+                let offset = 44;
+                for (let i = 0; i < pcm16.length; i++, offset += 2) {
+                    view.setInt16(offset, pcm16[i], true);
+                }
+
+                return new Blob([view], { type: 'audio/wav' });
+            }
+
+            function writeString(view, offset, string) {
+                for (let i = 0; i < string.length; i++) {
+                    view.setUint8(offset + i, string.charCodeAt(i));
+                }
+            }
+
+            function base64ToArrayBuffer(base64) {
+                const binaryString = window.atob(base64);
+                const len = binaryString.length;
+                const bytes = new Uint8Array(len);
+                for (let i = 0; i < len; i++) {
+                    bytes[i] = binaryString.charCodeAt(i);
+                }
+                return bytes.buffer;
+            }
+
+            return (
+                <div class="min-h-screen flex flex-col relative overflow-hidden bg-[#0d0b09] text-[#e5d5c5]">
+                    
+                    {/* Background Decorative Element: Rotating Bagua and Star Particles */}
+                    <div class="absolute -top-40 -right-40 w-96 h-96 opacity-10 pointer-events-none select-none">
+                        <svg class="w-full h-full text-[#d4af37] rotate-slow" viewBox="0 0 200 200" fill="currentColor">
+                            {/* Simple stylized Bagua wheel path */}
+                            <circle cx="100" cy="100" r="90" fill="none" stroke="currentColor" strokeWidth="2" />
+                            <circle cx="100" cy="100" r="40" fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="5,5" />
+                            <path d="M100 10 L100 190 M10 100 L190 100 M36.36 36.36 L163.64 163.64 M36.36 163.64 L163.64 36.36" stroke="currentColor" strokeWidth="1" />
+                        </svg>
+                    </div>
+
+                    <div class="absolute bottom-10 left-10 w-48 h-48 opacity-10 pointer-events-none select-none">
+                        <svg class="w-full h-full text-[#d4af37] rotate-slow" style={{ animationDirection: 'reverse' }} viewBox="0 0 200 200" fill="currentColor">
+                            <circle cx="100" cy="100" r="80" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                            <path d="M100 20 L100 180 M20 100 L180 100" stroke="currentColor" strokeWidth="1" />
+                        </svg>
+                    </div>
+
+                    {/* SHITU Logo Decorative Watermarks */}
+                    <div class="absolute top-[15%] right-[5%] w-96 h-96 opacity-[0.04] pointer-events-none select-none z-0 filter invert grayscale mix-blend-screen">
+                        <img src="logo.jpg" alt="势途" class="w-full h-full object-contain" />
+                    </div>
+                    <div class="absolute bottom-[10%] left-[10%] w-[500px] h-[500px] opacity-[0.02] pointer-events-none select-none z-0 filter invert grayscale mix-blend-screen">
+                        <img src="logo.jpg" alt="势途" class="w-full h-full object-contain" />
+                    </div>
+
+                    {/* Audio Player for TTS */}
+                    <audio ref={audioRef} src={audioUrl} class="hidden" />
+
+                    {/* Header */}
+                    {/* Header */}
+                    <header class="border-b border-[#30261d] bg-[#120e0b]/90 backdrop-blur sticky top-0 z-40 px-4 py-3 md:px-8 flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 rounded border border-[#d4af37]/50 flex items-center justify-center bg-white overflow-hidden">
+                                <img src="logo.jpg" alt="势途" class="w-full h-full object-contain p-0.5" />
+                            </div>
+                            <div>
+                                <h1 class="text-xl font-bold tracking-wider text-[#d4af37] gold-text-glow flex items-center space-x-2">
+                                    <span>势途</span>
+                                    <span class="text-[#a08a75] text-sm">|</span>
+                                    <span>东西命理</span>
+                                </h1>
+                                <p class="text-xs text-[#a08a75]">AI 东方玄学命理圣殿 · 探寻命运之书</p>
+                            </div>
+                        </div>
+
+                        {/* Settings Button */}
+                        <div class="flex items-center space-x-4">
+                            <button 
+                                onClick={() => setShowApiModal(true)}
+                                class="flex items-center space-x-1 px-3 py-1.5 rounded bg-[#1e1712] border border-[#d4af37]/30 hover:border-[#d4af37] text-xs transition duration-300 text-[#d4af37]"
+                            >
+                                <LucideIcon name="key" className="w-3.5 h-3.5" />
+                                <span>{apiKey ? 'API 已配置' : '配置 API Key'}</span>
+                            </button>
+                        </div>
+                    </header>
+
+                    {}
+                    {/* API Key Modal */}
+                    {showApiModal && (
+                        <div class="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+                            <div class="bg-[#15110e] border border-[#d4af37]/40 p-6 rounded-lg max-w-md w-full gold-glow">
+                                <div class="flex justify-between items-center mb-4">
+                                    <h3 class="text-lg font-bold text-[#d4af37] flex items-center space-x-2">
+                                        <LucideIcon name="shield-alert" className="w-5 h-5" />
+                                        <span>大德天机 · 配置中心</span>
+                                    </h3>
+                                    <button onClick={() => setShowApiModal(false)} class="text-[#8c745f] hover:text-[#d4af37]">
+                                        <LucideIcon name="x" className="w-5 h-5" />
+                                    </button>
+                                </div>
+                                <p class="text-xs text-[#8c745f] mb-4 leading-relaxed">
+                                    请配置您的 API 参数，以便享用由东西命理专属定制的独家 AI 极速算命与高精排盘。支持 Gemini 及 OpenAI 兼容接口（如 DeepSeek, 豆包 等）。若未配置或失败，将自动启动“古法盘式”离线库推算。
+                                </p>
+                                <div class="space-y-4 mb-6 max-h-[60vh] overflow-y-auto pr-2">
+                                    <div>
+                                        <label class="block text-xs text-[#c5b5a5] mb-1.5">API 协议 (Provider)</label>
+                                        <div class="flex space-x-2 bg-[#1e1712] p-1 rounded border border-[#4a3b2c]">
+                                            <button 
+                                                onClick={() => setApiProvider('gemini')} 
+                                                class={`flex-1 py-1.5 text-xs rounded transition ${apiProvider === 'gemini' ? 'bg-[#d4af37] text-black font-bold' : 'text-[#a08a75] hover:text-[#c5b5a5]'}`}
+                                            >
+                                                Gemini
+                                            </button>
+                                            <button 
+                                                onClick={() => setApiProvider('openai')} 
+                                                class={`flex-1 py-1.5 text-xs rounded transition ${apiProvider === 'openai' ? 'bg-[#d4af37] text-black font-bold' : 'text-[#a08a75] hover:text-[#c5b5a5]'}`}
+                                            >
+                                                OpenAI 兼容
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-[#c5b5a5] mb-1.5">API Key</label>
+                                        <input 
+                                            type="password" 
+                                            placeholder={apiProvider === 'gemini' ? "AIzaSy... (留空使用 Canvas 默认)" : "sk-..."} 
+                                            value={apiKey}
+                                            onChange={(e) => setApiKey(e.target.value)}
+                                            class="w-full px-3 py-2 text-sm bg-[#1e1712] border border-[#4a3b2c] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-[#c5b5a5] mb-1.5">Base URL (中转站/代理地址)</label>
+                                        <input 
+                                            type="text" 
+                                            placeholder={apiProvider === 'gemini' ? "默认: https://generativelanguage.googleapis.com" : "例如: https://api.deepseek.com/v1"} 
+                                            value={apiBaseUrl}
+                                            onChange={(e) => setApiBaseUrl(e.target.value)}
+                                            class="w-full px-3 py-2 text-sm bg-[#1e1712] border border-[#4a3b2c] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5]"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs text-[#c5b5a5] mb-1.5">模型名称 (Model)</label>
+                                        <input 
+                                            type="text" 
+                                            placeholder={apiProvider === 'gemini' ? "默认: gemini-3-flash-preview" : "例如: deepseek-chat 或 ep-xxx"} 
+                                            value={apiModel}
+                                            onChange={(e) => setApiModel(e.target.value)}
+                                            class="w-full px-3 py-2 text-sm bg-[#1e1712] border border-[#4a3b2c] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5]"
+                                        />
+                                    </div>
+                                </div>
+                                <div class="flex space-x-3">
+                                    <button 
+                                        onClick={() => setShowApiModal(false)}
+                                        class="flex-1 py-2 text-sm font-bold bg-[#d4af37] hover:bg-[#b08e2a] text-[#0d0b09] rounded transition duration-300"
+                                    >
+                                        保存配置
+                                    </button>
+                                    <button 
+                                        onClick={() => { setApiKey(''); setApiBaseUrl(''); setApiModel(''); setShowApiModal(false); }}
+                                        class="flex-1 py-2 text-sm bg-[#1e1712] hover:bg-[#2c2018] border border-[#4a3b2c] rounded transition duration-300 text-[#c5b5a5]"
+                                    >
+                                        清空配置
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Main Workspace */}
+                    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 p-4 md:p-6 lg:p-8 max-w-7xl w-full mx-auto z-10">
+                        
+                        {}
+                        {/* Left Control Panel / Input Fields */}
+                        <div class="lg:col-span-4 flex flex-col space-y-6">
+                            
+                            {/* Profile & Birth Input */}
+                            <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-5 shadow-lg relative overflow-hidden">
+                                <div class="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-[#d4af37] to-transparent"></div>
+                                <h2 class="text-base font-bold text-[#d4af37] mb-4 flex items-center space-x-2">
+                                    <LucideIcon name="fingerprint" className="w-4.5 h-4.5 text-[#d4af37]" />
+                                    <span>天盘·命契录入</span>
+                                </h2>
+
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-xs text-[#a08a75] mb-1.5">缘主名讳 (选填)</label>
+                                        <input 
+                                            type="text" 
+                                            placeholder="有缘人" 
+                                            value={userName}
+                                            onChange={(e) => setUserName(e.target.value)}
+                                            class="w-full px-3 py-2 text-sm bg-[#19130e] border border-[#3a2f24] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5] transition"
+                                        />
+                                    </div>
+
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label class="block text-xs text-[#a08a75] mb-1.5">乾坤性别</label>
+                                            <div class="flex bg-[#19130e] rounded p-1 border border-[#3a2f24]">
+                                                <button 
+                                                    onClick={() => setGender('男')}
+                                                    class={`flex-1 text-center py-1 text-xs rounded transition duration-300 ${gender === '男' ? 'bg-[#d4af37] text-[#0d0b09] font-bold' : 'text-[#a08a75]'}`}
+                                                >
+                                                    乾造 (男)
+                                                </button>
+                                                <button 
+                                                    onClick={() => setGender('女')}
+                                                    class={`flex-1 text-center py-1 text-xs rounded transition duration-300 ${gender === '女' ? 'bg-[#d4af37] text-[#0d0b09] font-bold' : 'text-[#a08a75]'}`}
+                                                >
+                                                    坤造 (女)
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs text-[#a08a75] mb-1.5">出生时辰</label>
+                                            <input 
+                                                type="time" 
+                                                value={birthTime}
+                                                onChange={(e) => setBirthTime(e.target.value)}
+                                                class="w-full px-3 py-1.5 text-sm bg-[#19130e] border border-[#3a2f24] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5] transition"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-xs text-[#a08a75] mb-1.5">阳历诞辰 (公历出生日期)</label>
+                                        <input 
+                                            type="date" 
+                                            value={birthDate}
+                                            onChange={(e) => setBirthDate(e.target.value)}
+                                            class="w-full px-3 py-2 text-sm bg-[#19130e] border border-[#3a2f24] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5] transition"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {}
+                            {/* Dynamic Panel Actions depending on chosen divination mode */}
+                            <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-5 shadow-lg flex-1 flex flex-col justify-between">
+                                <div>
+                                    <h2 class="text-base font-bold text-[#d4af37] mb-4 flex items-center space-x-2">
+                                        <LucideIcon name="compass" className="w-4.5 h-4.5 text-[#d4af37]" />
+                                        <span>起卦断事</span>
+                                    </h2>
+
+                                    {/* Action description text based on active tab */}
+                                    {activeTab === 'bazi' && (
+                                        <div class="space-y-4">
+                                            <p class="text-xs text-[#a08a75] leading-relaxed">
+                                                **子平八字**：分析金木水火土五行结构、大运流年、喜神忌神，推演一生富贵吉凶及大运起伏。
+                                            </p>
+                                            <button 
+                                                onClick={handleCalculateBazi}
+                                                disabled={loading}
+                                                class="w-full py-3 bg-[#d4af37] hover:bg-[#b08e2a] disabled:bg-[#4a3b2c] disabled:text-[#8c745f] text-[#0d0b09] font-bold text-sm tracking-widest rounded-lg shadow-md transition duration-300 flex items-center justify-center space-x-2"
+                                            >
+                                                {loading ? (
+                                                    <span class="animate-spin rounded-full h-4 w-4 border-2 border-[#0d0b09] border-t-transparent"></span>
+                                                ) : <LucideIcon name="sparkles" className="w-4 h-4" />}
+                                                <span>开始八字批命</span>
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {activeTab === 'ziwei' && (
+                                        <div class="space-y-4">
+                                            <p class="text-xs text-[#a08a75] leading-relaxed">
+                                                **紫微斗数**：模拟帝王星盘十二宫（命宫、身宫、福德等），以紫微、天府、天相、武曲等星宿断人世际遇。
+                                            </p>
+                                            <button 
+                                                onClick={handleCalculateZiwei}
+                                                disabled={loading}
+                                                class="w-full py-3 bg-[#d4af37] hover:bg-[#b08e2a] disabled:bg-[#4a3b2c] disabled:text-[#8c745f] text-[#0d0b09] font-bold text-sm tracking-widest rounded-lg shadow-md transition duration-300 flex items-center justify-center space-x-2"
+                                            >
+                                                {loading ? (
+                                                    <span class="animate-spin rounded-full h-4 w-4 border-2 border-[#0d0b09] border-t-transparent"></span>
+                                                ) : <LucideIcon name="snowflake" className="w-4 h-4" />}
+                                                <span>起盘紫微命盘</span>
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {activeTab === 'qimen' && (
+                                        <div class="space-y-4">
+                                            <p class="text-xs text-[#a08a75] leading-relaxed">
+                                                **奇门遁甲**：兵家帝王之学，以特定时空格局预测当下谋求之事物成败、抉择指导。
+                                            </p>
+                                            <div>
+                                                <label class="block text-xs text-[#a08a75] mb-1.5">求测问题 (如“我下半年的投资收益如何”)</label>
+                                                <textarea 
+                                                    rows="3"
+                                                    placeholder="请输入您心中想测问之事。例如：近期更换工作是否顺利？何时能遇到命中姻缘？" 
+                                                    value={qimenQuestion}
+                                                    onChange={(e) => setQimenQuestion(e.target.value)}
+                                                    class="w-full px-3 py-2 text-xs bg-[#19130e] border border-[#3a2f24] rounded focus:border-[#d4af37] outline-none text-[#e5d5c5] transition resize-none"
+                                                />
+                                            </div>
+                                            <button 
+                                                onClick={handleCalculateQimen}
+                                                disabled={loading}
+                                                class="w-full py-3 bg-[#d4af37] hover:bg-[#b08e2a] disabled:bg-[#4a3b2c] disabled:text-[#8c745f] text-[#0d0b09] font-bold text-sm tracking-widest rounded-lg shadow-md transition duration-300 flex items-center justify-center space-x-2"
+                                            >
+                                                {loading ? (
+                                                    <span class="animate-spin rounded-full h-4 w-4 border-2 border-[#0d0b09] border-t-transparent"></span>
+                                                ) : <LucideIcon name="milestone" className="w-4 h-4" />}
+                                                <span>布阵奇门测算</span>
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {activeTab === 'chat' && (
+                                        <div class="space-y-4">
+                                            <p class="text-xs text-[#a08a75] leading-relaxed">
+                                                **天机咨询**：阁下已完成命理大考，可与仙师开启直接神交。针对之前起出的八字或紫微格局，做更深入的一对一追问。
+                                            </p>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Quick Notices */}
+                                <div class="mt-6 border-t border-[#30261d] pt-4 flex items-center space-x-2">
+                                    <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                                    <span class="text-[10px] text-[#8c745f]">天机算法运行中 · 一切推算皆供自省与精进</span>
+                                </div>
+                            </div>
+
+                        </div>
+
+                        {}
+                        {/* Right Display Board & Interactive Results */}
+                        <div class="lg:col-span-8 flex flex-col space-y-6">
+                            
+                            {/* Inner Tab Control System */}
+                            <div class="bg-[#120e0b] p-1.5 rounded-lg border border-[#30261d] flex flex-wrap gap-1">
+                                <button 
+                                    onClick={() => setActiveTab('bazi')}
+                                    class={`flex-1 min-w-[100px] py-2 text-xs font-medium tracking-wide rounded-md transition duration-300 flex items-center justify-center space-x-2 ${activeTab === 'bazi' ? 'bg-[#d4af37] text-[#0d0b09] font-bold gold-glow' : 'hover:bg-[#1d1611] text-[#a08a75]'}`}
+                                >
+                                    <LucideIcon name="sparkles" className="w-3.5 h-3.5" />
+                                    <span>八字命盘</span>
+                                </button>
+                                <button 
+                                    onClick={() => setActiveTab('ziwei')}
+                                    class={`flex-1 min-w-[100px] py-2 text-xs font-medium tracking-wide rounded-md transition duration-300 flex items-center justify-center space-x-2 ${activeTab === 'ziwei' ? 'bg-[#d4af37] text-[#0d0b09] font-bold gold-glow' : 'hover:bg-[#1d1611] text-[#a08a75]'}`}
+                                >
+                                    <LucideIcon name="snowflake" className="w-3.5 h-3.5" />
+                                    <span>紫微斗数</span>
+                                </button>
+                                <button 
+                                    onClick={() => setActiveTab('qimen')}
+                                    class={`flex-1 min-w-[100px] py-2 text-xs font-medium tracking-wide rounded-md transition duration-300 flex items-center justify-center space-x-2 ${activeTab === 'qimen' ? 'bg-[#d4af37] text-[#0d0b09] font-bold gold-glow' : 'hover:bg-[#1d1611] text-[#a08a75]'}`}
+                                >
+                                    <LucideIcon name="milestone" className="w-3.5 h-3.5" />
+                                    <span>奇门遁甲</span>
+                                </button>
+                                <button 
+                                    onClick={() => setActiveTab('chat')}
+                                    class={`flex-1 min-w-[100px] py-2 text-xs font-medium tracking-wide rounded-md transition duration-300 flex items-center justify-center space-x-2 ${activeTab === 'chat' ? 'bg-[#d4af37] text-[#0d0b09] font-bold gold-glow' : 'hover:bg-[#1d1611] text-[#a08a75]'}`}
+                                >
+                                    <LucideIcon name="messages-square" className="w-3.5 h-3.5" />
+                                    <span>仙师解语</span>
+                                </button>
+                            </div>
+
+                            {/* Global Error Banner */}
+                            {error && (
+                                <div class="bg-amber-900/20 border border-amber-500/30 p-3.5 rounded-md flex items-center space-x-3">
+                                    <LucideIcon name="alert-triangle" className="w-5 h-5 text-amber-500 shrink-0" />
+                                    <p class="text-xs text-amber-300 leading-relaxed">{error}</p>
+                                </div>
+                            )}
+
+                            {}
+                            {/* TAB 1: BAZI OUTPUT CONTAINER */}
+                            {activeTab === 'bazi' && baziResult && (
+                                <ErrorBoundary>
+                                    <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-6 shadow-xl space-y-6">
+                                        
+                                        {/* Traditional Scroll Design for the 4 Pillars */}
+                                        <div class="grid grid-cols-4 gap-2 md:gap-4">
+                                            {[
+                                                { title: '年柱 (根基)', stem: baziResult?.yearPillar?.stem || '?', branch: baziResult?.yearPillar?.branch || '?', element: baziResult?.yearPillar?.element || '?' },
+                                                { title: '月柱 (提纲)', stem: baziResult?.monthPillar?.stem || '?', branch: baziResult?.monthPillar?.branch || '?', element: baziResult?.monthPillar?.element || '?' },
+                                                { title: '日柱 (自身)', stem: baziResult?.dayPillar?.stem || '?', branch: baziResult?.dayPillar?.branch || '?', element: baziResult?.dayPillar?.element || '?' },
+                                                { title: '时柱 (归宿)', stem: baziResult?.hourPillar?.stem || '?', branch: baziResult?.hourPillar?.branch || '?', element: baziResult?.hourPillar?.element || '?' }
+                                            ].map((pillar, i) => (
+                                                <div key={i} class="bg-[#19130e] border border-[#4a3b2c]/60 rounded-lg p-3 text-center gold-glow relative overflow-hidden">
+                                                    <div class="absolute inset-0 opacity-[0.03] bg-cover bg-center" style={{ backgroundImage: 'url(https://images.unsplash.com/photo-1541701494587-cb58502866ab?auto=format&fit=crop&q=80)' }}></div>
+                                                    <p class="text-[10px] md:text-xs text-[#d4af37] font-medium mb-2 border-b border-[#30261d] pb-1">{pillar.title}</p>
+                                                    <div class="flex flex-col items-center justify-center space-y-1">
+                                                        <span class="text-2xl md:text-3xl font-extrabold tracking-widest text-[#e5d5c5]">{pillar.stem}</span>
+                                                        <span class="text-2xl md:text-3xl font-extrabold tracking-widest text-[#e5d5c5]">{pillar.branch}</span>
+                                                    </div>
+                                                    <p class="text-[9px] text-[#a08a75] mt-2.5">五行: {pillar.element}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+
+                                        {/* Character Analysis Grid */}
+                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            
+                                            {/* Five Elements Visual Meter */}
+                                            <div class="bg-[#19130e] border border-[#30261d] p-4 rounded-lg">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-3 flex items-center justify-between">
+                                                    <span>先天五行分布</span>
+                                                    <span class="text-[10px] px-2 py-0.5 bg-[#2c1d12] text-[#d4af37] rounded-full">主格局：{baziResult?.mainDeity || '平'}</span>
+                                                </h4>
+                                                <div class="space-y-3.5">
+                                                    {[
+                                                        { name: '金', color: 'bg-amber-100 text-amber-950', pct: baziResult?.fiveElements?.jin || 20 },
+                                                        { name: '木', color: 'bg-emerald-600 text-emerald-50', pct: baziResult?.fiveElements?.mu || 20 },
+                                                        { name: '水', color: 'bg-blue-600 text-blue-50', pct: baziResult?.fiveElements?.shui || 20 },
+                                                        { name: '火', color: 'bg-rose-600 text-rose-50', pct: baziResult?.fiveElements?.huo || 20 },
+                                                        { name: '土', color: 'bg-amber-800 text-amber-50', pct: baziResult?.fiveElements?.tu || 20 }
+                                                    ].map((ele, i) => (
+                                                        <div key={i} class="space-y-1">
+                                                            <div class="flex justify-between text-[11px]">
+                                                                <span class="flex items-center space-x-1.5 font-bold">
+                                                                    <span class={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-extrabold ${ele.color}`}>
+                                                                        {ele.name}
+                                                                    </span>
+                                                                    <span>五行属{ele.name}</span>
+                                                                </span>
+                                                                <span class="text-[#a08a75] font-semibold">{ele.pct}%</span>
+                                                            </div>
+                                                            <div class="w-full bg-[#120e0b] rounded-full h-1.5 overflow-hidden border border-[#30261d]">
+                                                                <div class={`h-full rounded-full ${ele.color.split(' ')[0]}`} style={{ width: `${ele.pct}%` }}></div>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+
+                                            {/* Personality and summary card */}
+                                            <div class="bg-[#19130e] border border-[#30261d] p-4 rounded-lg flex flex-col justify-between">
+                                                <div>
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2">性格本源剖析</h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed mb-4">
+                                                        {baziResult?.personality || '天机尚未完全显露...'}
+                                                    </p>
+                                                </div>
+                                                <div class="border-t border-[#30261d] pt-3 flex items-center justify-between">
+                                                    <span class="text-[10px] text-[#a08a75]">让仙师亲口为你诵读</span>
+                                                    <button 
+                                                        onClick={() => handleTTS(`缘主，以下为你批注八字命理性格及一生格局：${baziResult?.personality || ''}`)}
+                                                        disabled={ttsLoading}
+                                                        class="px-2.5 py-1 bg-[#2c1d12] hover:bg-[#d4af37] text-[#d4af37] hover:text-[#0d0b09] rounded text-[10px] font-bold transition flex items-center space-x-1"
+                                                    >
+                                                        {ttsLoading ? (
+                                                            <span class="animate-spin rounded-full h-2.5 w-2.5 border border-[#d4af37] border-t-transparent"></span>
+                                                        ) : <LucideIcon name="volume-2" className="w-3 h-3" />}
+                                                        <span>仙师说命</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                        </div>
+
+                                        {/* Full Core Reading Tabs */}
+                                        <div class="space-y-4 pt-2">
+                                            <div class="border-l-2 border-[#d4af37] pl-3">
+                                                <h3 class="text-sm font-bold text-[#d4af37]">仙师终身命理详批</h3>
+                                            </div>
+
+                                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                <div class="p-4 bg-[#15110e] border border-[#2c2117] rounded-lg">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="briefcase" className="w-3.5 h-3.5" />
+                                                        <span>事业财帛官运</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{baziResult?.career || '-'}</p>
+                                                    <p class="text-xs text-[#c5b5a5] mt-2.5 pt-2 border-t border-[#261d15] leading-relaxed">
+                                                        <strong>财富机遇：</strong>{baziResult?.wealth || '-'}
+                                                    </p>
+                                                </div>
+
+                                                <div class="p-4 bg-[#15110e] border border-[#2c2117] rounded-lg">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="heart" className="w-3.5 h-3.5" />
+                                                        <span>红鸾姻缘桃花</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{baziResult?.love || '-'}</p>
+                                                    <p class="text-xs text-[#c5b5a5] mt-2.5 pt-2 border-t border-[#261d15] leading-relaxed">
+                                                        <strong>近期流年运势：</strong>{baziResult?.luckCurrentYear || '-'}
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            {/* Ultimate advice banner */}
+                                            <div class="p-4 bg-[#1e1712] border border-[#d4af37]/30 rounded-lg">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-1 flex items-center space-x-1.5">
+                                                    <LucideIcon name="scroll" className="w-3.5 h-3.5" />
+                                                    <span>阁主赠言 · 修行指引</span>
+                                                </h4>
+                                                <p class="text-xs text-[#c5b5a5] leading-relaxed italic">
+                                                    "{baziResult?.summary || '保持善心，顺应天道。'}"
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </ErrorBoundary>
+                            )}
+
+                            {}
+                            {/* TAB 2: ZIWEI DOU SHU OUTPUT CONTAINER */}
+                            {activeTab === 'ziwei' && ziweiResult && (
+                                <ErrorBoundary>
+                                    <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-6 shadow-xl space-y-6">
+                                        
+                                        <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-[#30261d] pb-3">
+                                            <div>
+                                                <span class="text-xs text-[#a08a75]">紫微天命格局</span>
+                                                <h3 class="text-lg font-bold text-[#d4af37] tracking-wider">{ziweiResult?.destinyLevel || '推算中'}</h3>
+                                            </div>
+                                            <button 
+                                                onClick={() => handleTTS(`缘主，以下为你解读紫微命局。此造命盘大体呈：${ziweiResult?.lifeAnalysis || ''}`)}
+                                                disabled={ttsLoading}
+                                                class="mt-2 md:mt-0 px-3 py-1.5 bg-[#2c1d12] hover:bg-[#d4af37] text-[#d4af37] hover:text-[#0d0b09] rounded text-xs font-bold transition flex items-center justify-center space-x-1"
+                                            >
+                                                {ttsLoading ? (
+                                                    <span class="animate-spin rounded-full h-3 w-3 border border-[#d4af37] border-t-transparent"></span>
+                                                ) : <LucideIcon name="volume-2" className="w-3.5 h-3.5" />}
+                                                <span>听取仙师法音</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Gorgeous Twelve Palaces (十二宫) Outer Grid - Center Empty with Stats */}
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                                            {Array.isArray(ziweiResult?.palaces) && ziweiResult.palaces.map((pal, idx) => {
+                                                const isDestinyPalace = pal?.name === '命宫';
+                                                return (
+                                                    <div 
+                                                        key={idx} 
+                                                        class={`p-3 rounded-lg border flex flex-col justify-between transition duration-300 relative ${isDestinyPalace ? 'bg-[#2c1d12]/60 border-[#d4af37] gold-glow' : 'bg-[#19130e] border-[#30261d] hover:border-[#4a3b2c]'}`}
+                                                    >
+                                                        {isDestinyPalace && (
+                                                            <div class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping"></div>
+                                                        )}
+                                                        <div>
+                                                            <div class="flex justify-between items-center mb-1.5">
+                                                                <span class={`text-xs font-bold ${isDestinyPalace ? 'text-[#d4af37]' : 'text-[#c5b5a5]'}`}>
+                                                                    {pal?.name || '未知宫位'}
+                                                                </span>
+                                                                <span class="text-[9px] text-[#8c745f]">({pal?.groundBranch || '?'})</span>
+                                                            </div>
+                                                            <div class="flex flex-wrap gap-1 mb-2">
+                                                                {Array.isArray(pal?.mainStars) && pal.mainStars.map((star, sIdx) => (
+                                                                    <span 
+                                                                        key={sIdx} 
+                                                                        class={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isDestinyPalace ? 'bg-[#d4af37]/20 text-[#d4af37]' : 'bg-[#2c2018] text-[#e5d5c5]'}`}
+                                                                    >
+                                                                        {star}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                        <div class="border-t border-[#30261d]/50 pt-1.5 flex justify-between items-center">
+                                                            <span class="text-[9px] text-[#8c745f]">能量: {pal?.level || '平'}</span>
+                                                            <div class="group relative">
+                                                                <LucideIcon name="help-circle" className="w-3 h-3 text-[#8c745f] cursor-pointer hover:text-[#d4af37]" />
+                                                                <div class="hidden group-hover:block absolute bottom-5 right-0 bg-black/95 text-[10px] p-2 rounded border border-[#4a3b2c] w-48 text-[#a08a75] leading-relaxed z-20">
+                                                                    {pal?.interpretation || '无详细解说'}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {/* Detailed Domains interpretation */}
+                                        <div class="space-y-4 border-t border-[#30261d] pt-4">
+                                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="fingerprint" className="w-3.5 h-3.5" />
+                                                        <span>先天元神与人生命格</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{ziweiResult?.lifeAnalysis || '-'}</p>
+                                                </div>
+                                                <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="dollar-sign" className="w-3.5 h-3.5" />
+                                                        <span>财帛田宅运势</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{ziweiResult?.wealthAnalysis || '-'}</p>
+                                                </div>
+                                                <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="award" className="w-3.5 h-3.5" />
+                                                        <span>官禄(事业)造化</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{ziweiResult?.careerAnalysis || '-'}</p>
+                                                </div>
+                                                <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                    <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                        <LucideIcon name="heart" className="w-3.5 h-3.5" />
+                                                        <span>夫妻红鸾因缘</span>
+                                                    </h4>
+                                                    <p class="text-xs text-[#c5b5a5] leading-relaxed">{ziweiResult?.loveAnalysis || '-'}</p>
+                                                </div>
+                                            </div>
+
+                                            <div class="p-4 bg-[#1e1712] border border-[#d4af37]/30 rounded-lg">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-1 flex items-center space-x-1.5">
+                                                    <LucideIcon name="compass" className="w-3.5 h-3.5" />
+                                                    <span>修身养性及趋吉避凶之道</span>
+                                                </h4>
+                                                <p class="text-xs text-[#c5b5a5] leading-relaxed italic">
+                                                    "{ziweiResult?.advice || '顺天应人，自然安康。'}"
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </ErrorBoundary>
+                            )}
+
+                            {}
+                            {/* TAB 3: QIMEN DUN JIA OUTPUT CONTAINER */}
+                            {activeTab === 'qimen' && qimenResult && (
+                                <ErrorBoundary>
+                                    <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-6 shadow-xl space-y-6">
+                                        
+                                        <div class="flex flex-col md:flex-row md:items-center justify-between border-b border-[#30261d] pb-3">
+                                            <div>
+                                                <span class="text-xs text-[#a08a75]">时空局势评定</span>
+                                                <h3 class="text-lg font-bold text-[#d4af37] tracking-wider">{qimenResult?.fortuneRating || '平'}</h3>
+                                            </div>
+                                            <button 
+                                                onClick={() => handleTTS(`缘主，关于你求问的事情。奇门盘中局势显示为：${qimenResult?.analysis || ''}`)}
+                                                disabled={ttsLoading}
+                                                class="mt-2 md:mt-0 px-3 py-1.5 bg-[#2c1d12] hover:bg-[#d4af37] text-[#d4af37] hover:text-[#0d0b09] rounded text-xs font-bold transition flex items-center justify-center space-x-1"
+                                            >
+                                                {ttsLoading ? (
+                                                    <span class="animate-spin rounded-full h-3 w-3 border border-[#d4af37] border-t-transparent"></span>
+                                                ) : <LucideIcon name="volume-2" className="w-3.5 h-3.5" />}
+                                                <span>天师音频说局</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Traditional Qimen 3x3 Magic Square Matrix */}
+                                        <div class="grid grid-cols-3 gap-2.5 md:gap-4 max-w-lg mx-auto">
+                                            {/* Sorted appropriately for 3x3 Bagua layout: 4(巽), 9(离), 2(坤), 3(震), 5(中), 7(兑), 8(艮), 1(坎), 6(乾) */}
+                                            {[4, 9, 2, 3, 5, 7, 8, 1, 6].map((pNum) => {
+                                                const pal = Array.isArray(qimenResult?.palaces) ? qimenResult.palaces.find(p => p.palaceNum === pNum) : null;
+                                                const isLucky = pal?.status === '吉';
+                                                const isUnlucky = pal?.status === '凶';
+                                                
+                                                return (
+                                                    <div 
+                                                        key={pNum} 
+                                                        class={`p-2.5 rounded-lg border text-center transition duration-300 relative flex flex-col justify-between ${isLucky ? 'bg-[#1b251a]/40 border-emerald-500/40' : isUnlucky ? 'bg-[#291717]/40 border-rose-500/40' : 'bg-[#19130e] border-[#30261d]'}`}
+                                                    >
+                                                        <div class="absolute top-1 left-1.5 text-[8px] font-bold text-[#8c745f]">
+                                                            {pNum}宫 ({pal?.bagua || '?'})
+                                                        </div>
+                                                        
+                                                        {/* Central layout symbols inside palace */}
+                                                        <div class="my-3 space-y-1">
+                                                            <div class="text-[10px] text-[#8c745f]">{pal?.deity || '未知'}</div>
+                                                            <div class="text-sm font-bold text-[#e5d5c5]">{pal?.star || '未知'}</div>
+                                                            <div class="text-sm font-extrabold text-[#d4af37]">{pal?.gate || '未知'}</div>
+                                                        </div>
+
+                                                        <div class="flex justify-between items-center text-[10px] border-t border-[#30261d]/50 pt-1 text-[#a08a75]">
+                                                            <span>{Array.isArray(pal?.stems) ? pal.stems[0] : '-'}</span>
+                                                            <span class="text-[8px] px-1 rounded bg-[#2c1d12] text-[#d4af37]">{pal?.status || '平'}</span>
+                                                            <span>{Array.isArray(pal?.stems) ? pal.stems[1] : '-'}</span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+
+                                        {/* AI Qimen Interpretation & Insights */}
+                                        <div class="space-y-4 pt-4 border-t border-[#30261d]">
+                                            <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                    <LucideIcon name="help-circle" className="w-3.5 h-3.5" />
+                                                    <span>问事成败天机断</span>
+                                                </h4>
+                                                <p class="text-xs text-[#c5b5a5] leading-relaxed">{qimenResult?.analysis || '-'}</p>
+                                            </div>
+
+                                            <div class="bg-[#15110e] p-4 rounded-lg border border-[#2c2117]">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-2 flex items-center space-x-1.5">
+                                                    <LucideIcon name="target" className="w-3.5 h-3.5" />
+                                                    <span>行军布阵及具体行为策略</span>
+                                                </h4>
+                                                <p class="text-xs text-[#c5b5a5] leading-relaxed">{qimenResult?.strategy || '-'}</p>
+                                            </div>
+
+                                            <div class="p-4 bg-[#1e1712] border border-[#d4af37]/30 rounded-lg">
+                                                <h4 class="text-xs font-bold text-[#d4af37] mb-1 flex items-center space-x-1.5">
+                                                    <LucideIcon name="feather" className="w-3.5 h-3.5" />
+                                                    <span>格局法理及奇门星盘深解</span>
+                                                </h4>
+                                                <p class="text-xs text-[#c5b5a5] leading-relaxed italic">
+                                                    "{qimenResult?.explanation || '吉凶未判，静观其变。'}"
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                    </div>
+                                </ErrorBoundary>
+                            )}
+
+                            {}
+                            {/* TAB 4: METAPHYSICAL CHATBOT */}
+                            {activeTab === 'chat' && (
+                                <div class="bg-[#120e0b] border border-[#30261d] rounded-lg p-4 shadow-xl flex flex-col h-[550px]">
+                                    
+                                    <div class="border-b border-[#30261d] pb-3 mb-4 flex justify-between items-center">
+                                        <div>
+                                            <h3 class="text-sm font-bold text-[#d4af37] flex items-center space-x-1.5">
+                                                <LucideIcon name="sparkles" className="w-4 h-4" />
+                                                <span>仙师对话阁</span>
+                                            </h3>
+                                            <p class="text-[10px] text-[#8c745f]">可就您的八字、紫微大运或奇门求断进行追问</p>
+                                        </div>
+                                        <button 
+                                            onClick={() => setChatHistory([{ role: 'assistant', text: '已拂去神识尘埃，缘主请重新提问。' }])}
+                                            class="p-1 px-2 border border-[#4a3b2c] hover:border-[#d4af37] rounded text-[10px] text-[#a08a75] hover:text-[#d4af37] transition"
+                                        >
+                                            清空神交历史
+                                        </button>
+                                    </div>
+
+                                    {/* Message History scrolling window */}
+                                    <div class="flex-1 overflow-y-auto space-y-4 pr-2 mb-4">
+                                        {chatHistory.map((chat, idx) => {
+                                            const isAssistant = chat.role === 'assistant';
+                                            return (
+                                                <div 
+                                                    key={idx} 
+                                                    class={`flex ${isAssistant ? 'justify-start' : 'justify-end'}`}
+                                                >
+                                                    <div class={`max-w-[85%] rounded-lg p-3 text-xs leading-relaxed ${isAssistant ? 'bg-[#19130e] border border-[#30261d] text-[#e5d5c5]' : 'bg-[#d4af37] text-[#0d0b09] font-medium'}`}>
+                                                        {isAssistant && (
+                                                            <div class="flex items-center justify-between mb-1.5 border-b border-[#30261d]/50 pb-1">
+                                                                <span class="text-[10px] font-bold text-[#d4af37]">仙师开示</span>
+                                                                <button 
+                                                                    onClick={() => handleTTS(chat.text)}
+                                                                    class="text-[9px] text-[#8c745f] hover:text-[#d4af37] flex items-center space-x-1"
+                                                                >
+                                                                    <LucideIcon name="volume-2" className="w-2.5 h-2.5" />
+                                                                    <span>朗读</span>
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                        <p class="whitespace-pre-line">{chat.text}</p>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+
+                                        {chatLoading && (
+                                            <div class="flex justify-start">
+                                                <div class="bg-[#19130e] border border-[#30261d] rounded-lg p-3 text-xs text-[#a08a75] flex items-center space-x-2">
+                                                    <span class="animate-ping w-1.5 h-1.5 rounded-full bg-[#d4af37]"></span>
+                                                    <span>天师神游太虚，正在推演乾坤...</span>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Action message form input */}
+                                    <form onSubmit={handleSendMessage} class="flex items-center space-x-2 border-t border-[#30261d] pt-3">
+                                        <input 
+                                            type="text" 
+                                            placeholder="向天师追问：比如“我适合创业吗？”、“我的大运好吗？”" 
+                                            value={chatInput}
+                                            onChange={(e) => setChatInput(e.target.value)}
+                                            class="flex-1 px-3 py-2 text-xs bg-[#19130e] border border-[#3a2f24] rounded-md focus:border-[#d4af37] outline-none text-[#e5d5c5]"
+                                        />
+                                        <button 
+                                            type="submit"
+                                            disabled={chatLoading}
+                                            class="p-2 bg-[#d4af37] hover:bg-[#b08e2a] text-[#0d0b09] rounded-md transition duration-300"
+                                        >
+                                            <LucideIcon name="send" className="w-4 h-4" />
+                                        </button>
+                                    </form>
+
+                                </div>
+                            )}
+
+                        </div>
+
+                    </main>
+
+                    {}
+                    {/* Footer / Metaphysics Caution note */}
+                    <footer class="border-t border-[#30261d] bg-[#120e0b]/80 py-6 px-4 text-center text-[10px] text-[#8c745f] space-y-3 z-10 relative">
+                        <div class="flex justify-center items-center space-x-2 opacity-60 hover:opacity-100 transition duration-300">
+                            <img src="logo.jpg" alt="势途" class="h-6 rounded bg-white p-0.5" />
+                            <span class="text-xs font-bold tracking-widest text-[#d4af37]">势途 SHITU</span>
+                        </div>
+                        <p>命自我立，福自己求。一切推演结果皆由 AI 演算估算得出，不代表真理，请理性借鉴，切勿过度沉迷。</p>
+                        <p>© 2026 势途 (SHITU) × 东西命理 Metaphysics Studio. 传承东方之智，照亮修真之途。</p>
+                    </footer>
+
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+
+        // 我们已经在组件内部的 useEffect 处理了 Lucide 初始化，可以移除底部的 setInterval 以防止冗余操作
+    </script>
+</body>
+</html>
